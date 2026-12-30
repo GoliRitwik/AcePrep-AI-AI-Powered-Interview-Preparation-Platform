@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import './ScoreCompare.scss'
 
 const scoreColorHex = (score) => {
@@ -11,11 +11,12 @@ const scoreColorHex = (score) => {
  * ScoreCompare — HireRaft-style before/after ATS score widget.
  *
  * Props:
- *   before {number}        - Original resume ATS score (0-100)
- *   after  {number|null}   - Tailored resume ATS score (0-100); omit for single-score mode
- *   size   {"md"|"lg"}     - "md" for sidebar, "lg" for full tab
+ *   before         {number}        - Original resume ATS score (0-100)
+ *   after          {number|null}   - Tailored resume ATS score (0-100); omit for single-score mode
+ *   size           {"md"|"lg"}     - "md" for sidebar, "lg" for full tab
+ *   animateNumbers {boolean}       - Count 0 -> before -> after (~1s ease-out)
  */
-export default function ScoreCompare({ before, after, size = 'md' }) {
+export default function ScoreCompare({ before, after, size = 'md', animateNumbers = false }) {
     const hasAfter = after != null
     const afterColor = hasAfter ? scoreColorHex(after) : scoreColorHex(before)
     const diff = hasAfter ? after - before : 0
@@ -23,6 +24,10 @@ export default function ScoreCompare({ before, after, size = 'md' }) {
     // Animated bar widths
     const [baseWidth, setBaseWidth] = useState(0)
     const [gainWidth, setGainWidth] = useState(0)
+
+    // Animated numbers
+    const [displayBefore, setDisplayBefore] = useState(() => (animateNumbers ? 0 : before))
+    const [displayAfter, setDisplayAfter] = useState(() => (animateNumbers ? 0 : (after ?? before)))
 
     useEffect(() => {
         const t = setTimeout(() => {
@@ -36,6 +41,49 @@ export default function ScoreCompare({ before, after, size = 'md' }) {
         return () => clearTimeout(t)
     }, [before, after, hasAfter])
 
+    useEffect(() => {
+        const reduced = typeof window !== 'undefined' &&
+            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+        if (!animateNumbers || reduced) {
+            setDisplayBefore(before)
+            setDisplayAfter(after ?? before)
+            return
+        }
+
+        let rafId = null
+        const phase1Ms = 450
+        const phase2Ms = hasAfter ? 550 : 0
+        const start = performance.now()
+        const easeOut = (t) => 1 - Math.pow(1 - t, 3)
+
+        const tick = (now) => {
+            const elapsed = now - start
+            if (elapsed <= phase1Ms) {
+                const p = easeOut(Math.min(1, elapsed / phase1Ms))
+                const val = Math.round(before * p)
+                setDisplayBefore(val)
+                setDisplayAfter(val)
+                rafId = requestAnimationFrame(tick)
+            } else if (hasAfter && elapsed <= phase1Ms + phase2Ms) {
+                setDisplayBefore(before)
+                const p = easeOut(Math.min(1, (elapsed - phase1Ms) / phase2Ms))
+                setDisplayAfter(Math.round(before + (after - before) * p))
+                rafId = requestAnimationFrame(tick)
+            } else {
+                setDisplayBefore(before)
+                setDisplayAfter(after ?? before)
+            }
+        }
+
+        rafId = requestAnimationFrame(tick)
+        return () => {
+            if (rafId) cancelAnimationFrame(rafId)
+        }
+    }, [before, after, hasAfter, animateNumbers])
+
+    const displayDiff = hasAfter ? displayAfter - displayBefore : 0
+
     return (
         <div className={`score-compare score-compare--${size}`}>
             {/* Label */}
@@ -45,15 +93,15 @@ export default function ScoreCompare({ before, after, size = 'md' }) {
             <div className="score-compare__numbers">
                 {hasAfter ? (
                     <>
-                        <span className="score-compare__before">{before}%</span>
+                        <span className="score-compare__before">{displayBefore}%</span>
                         <span className="score-compare__arrow">→</span>
                         <span className="score-compare__after" style={{ color: afterColor }}>
-                            {after}%
+                            {displayAfter}%
                         </span>
                     </>
                 ) : (
                     <span className="score-compare__after" style={{ color: afterColor }}>
-                        {before}%
+                        {displayBefore}%
                     </span>
                 )}
             </div>
@@ -76,7 +124,7 @@ export default function ScoreCompare({ before, after, size = 'md' }) {
                                 : 'rgba(255,255,255,0.1)',
                     }}
                 >
-                    {diff > 0 ? `+${diff}` : diff} pts
+                    {displayDiff > 0 ? `+${displayDiff}` : displayDiff} pts
                 </div>
             )}
 

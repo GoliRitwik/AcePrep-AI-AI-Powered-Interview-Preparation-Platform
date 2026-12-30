@@ -8,9 +8,9 @@ import axios from 'axios'
 import { InterviewContext } from '../../interview.context.jsx'
 import {
     generateInterviewReport,
-    getResumeOptions,
-    generateTailoredResume
+    getResumeOptions
 } from '../../services/interview.api.js'
+import LiveBuildView from '../LiveBuildView/LiveBuildView.jsx'
 import './OptimizeFlow.scss'
 
 // ─────────────────────────────────────────────────────────────
@@ -82,18 +82,17 @@ function StepIndicator({ step }) {
     )
 }
 
-function SkillCard({ item, onToggle, disabled }) {
+const SkillCard = React.memo(function SkillCard({ item, index, onToggle, disabled }) {
     return (
-        <div
+        <label
             className={`of-skill-card ${item.selected ? 'of-skill-card--selected' : ''} ${disabled ? 'of-skill-card--disabled' : ''}`}
-            onClick={() => !disabled && onToggle(item.skill)}
         >
             <input
                 type="checkbox"
                 className="of-skill-card__checkbox"
-                checked={item.selected}
-                readOnly
-                onClick={e => e.stopPropagation()}
+                checked={Boolean(item.selected)}
+                disabled={disabled}
+                onChange={() => !disabled && onToggle(index)}
             />
             <div className="of-skill-card__content">
                 <div className="of-skill-card__header">
@@ -104,9 +103,9 @@ function SkillCard({ item, onToggle, disabled }) {
                 </div>
                 {item.reason && <p className="of-skill-card__reason">{item.reason}</p>}
             </div>
-        </div>
+        </label>
     )
-}
+})
 
 function SkeletonCard() {
     return (
@@ -120,10 +119,22 @@ function SkeletonCard() {
     )
 }
 
-function AnalyzeStatus({ statuses, currentIdx }) {
+const AnalyzeStatus = React.memo(function AnalyzeStatus({ active }) {
+    const [currentIdx, setCurrentIdx] = useState(0)
+
+    useEffect(() => {
+        if (!active) return
+        const interval = setInterval(() => {
+            setCurrentIdx(prev =>
+                prev < ANALYZE_STATUSES.length - 1 ? prev + 1 : prev
+            )
+        }, 4000)
+        return () => clearInterval(interval)
+    }, [active])
+
     return (
         <div className="of-analyze-status">
-            {statuses.slice(0, currentIdx + 1).map((label, i) => {
+            {ANALYZE_STATUSES.slice(0, currentIdx + 1).map((label, i) => {
                 const isDone = i < currentIdx
                 const isActive = i === currentIdx
                 return (
@@ -141,9 +152,27 @@ function AnalyzeStatus({ statuses, currentIdx }) {
             })}
         </div>
     )
-}
+})
 
-function RotatingTip({ tipIndex, tipVisible }) {
+const RotatingTip = React.memo(function RotatingTip() {
+    const [tipIndex, setTipIndex] = useState(0)
+    const [tipVisible, setTipVisible] = useState(true)
+
+    useEffect(() => {
+        let fadeTimer = null
+        const interval = setInterval(() => {
+            setTipVisible(false)
+            fadeTimer = setTimeout(() => {
+                setTipIndex(prev => (prev + 1) % TIPS.length)
+                setTipVisible(true)
+            }, 400)
+        }, 5000)
+        return () => {
+            clearInterval(interval)
+            if (fadeTimer) clearTimeout(fadeTimer)
+        }
+    }, [])
+
     return (
         <div className="of-tip">
             <p style={{ opacity: tipVisible ? 1 : 0, transition: 'opacity 0.4s ease' }}>
@@ -151,63 +180,16 @@ function RotatingTip({ tipIndex, tipVisible }) {
             </p>
         </div>
     )
-}
-
-const GEN_STEPS = [
-    'Processing your selections',
-    'Tailoring skill descriptions',
-    'Crafting your resume',
-    'Scoring ATS match',
-]
-
-function BuildingView() {
-    const [activeIdx, setActiveIdx] = useState(0)
-    useEffect(() => {
-        const timings = [800, 2500, 5000]
-        const timers = timings.map((delay, i) =>
-            setTimeout(() => setActiveIdx(i + 1), delay)
-        )
-        return () => timers.forEach(clearTimeout)
-    }, [])
-
-    return (
-        <div className="of-building">
-            <div className="of-building__loader-wrap">
-                <div className="pl" style={{ fontSize: 10 }}>
-                    {Array.from({ length: 12 }).map((_, i) => <div key={i} className="pl__dot" />)}
-                    <div className="pl__text">AI</div>
-                </div>
-            </div>
-            <div className="of-building__steps">
-                {GEN_STEPS.map((label, i) => {
-                    const isDone = i < activeIdx
-                    const isActive = i === activeIdx
-                    return (
-                        <div
-                            key={label}
-                            className={`of-building__step ${isDone ? 'of-building__step--done' : isActive ? 'of-building__step--active' : ''}`}
-                        >
-                            <div className="of-building__step-icon">
-                                {isDone && <span className="of-building__check">✓</span>}
-                                {isActive && <div className="of-building__spinner" />}
-                                {!isDone && !isActive && <div className="of-building__empty" />}
-                            </div>
-                            {label}
-                        </div>
-                    )
-                })}
-            </div>
-        </div>
-    )
-}
+})
 
 // ─────────────────────────────────────────────────────────────
 // CONFIRM DIALOG
 // ─────────────────────────────────────────────────────────────
 
-function ConfirmDialog({ reportExists, onLeave, onStay, reportId }) {
+function ConfirmDialog({ reportExists, onLeave, onAbortStream, onStay, reportId }) {
     const navigate = useNavigate()
     const handleLeave = () => {
+        onAbortStream?.()
         if (reportExists && reportId) {
             navigate(`/interview/${reportId}?tab=resume`)
         } else {
@@ -258,11 +240,6 @@ export default function OptimizeFlow({ formData, onCancel }) {
     const [step, setStep] = useState(1)
     const [showConfirm, setShowConfirm] = useState(false)
 
-    // ── Analyze animation ────────────────────────────────────
-    const [analyzeIdx, setAnalyzeIdx] = useState(0)
-    const [tipIndex, setTipIndex] = useState(0)
-    const [tipVisible, setTipVisible] = useState(true)
-
     // ── Step 1 state ─────────────────────────────────────────
     const [suggestions, setSuggestions] = useState([])
     const [customSkillInput, setCustomSkillInput] = useState('')
@@ -270,11 +247,13 @@ export default function OptimizeFlow({ formData, onCancel }) {
     const [step1Loading, setStep1Loading] = useState(false)
     const [step1Error, setStep1Error] = useState(false)
 
-    // ── Step 2 state ─────────────────────────────────────────
+    // ── Step 2 / 3 state ─────────────────────────────────────
     const [options, setOptions] = useState(null)
     const [chosenSummary, setChosenSummary] = useState(null)
     const [noEvidenceOverride, setNoEvidenceOverride] = useState({})
     const [step2Error, setStep2Error] = useState(false)
+    const [buildPayload, setBuildPayload] = useState(null)
+    const liveBuildAbortRef = useRef(null)
 
     // ─────────────────────────────────────────────────────────
     // 1. Start report generation on mount
@@ -308,31 +287,6 @@ export default function OptimizeFlow({ formData, onCancel }) {
     }, [])
 
     // ─────────────────────────────────────────────────────────
-    // 2. Analyze animation while loading
-    // ─────────────────────────────────────────────────────────
-    useEffect(() => {
-        if (reportState !== 'pending') return
-        const interval = setInterval(() => {
-            setAnalyzeIdx(prev =>
-                prev < ANALYZE_STATUSES.length - 1 ? prev + 1 : prev
-            )
-        }, 4000)
-        return () => clearInterval(interval)
-    }, [reportState])
-
-    // Rotating tips
-    useEffect(() => {
-        const interval = setInterval(() => {
-            setTipVisible(false)
-            setTimeout(() => {
-                setTipIndex(prev => (prev + 1) % TIPS.length)
-                setTipVisible(true)
-            }, 400)
-        }, 5000)
-        return () => clearInterval(interval)
-    }, [])
-
-    // ─────────────────────────────────────────────────────────
     // DERIVED
     // ─────────────────────────────────────────────────────────
     const allSuggestions = [...suggestions, ...customSkills]
@@ -353,13 +307,13 @@ export default function OptimizeFlow({ formData, onCancel }) {
     // ─────────────────────────────────────────────────────────
     // HANDLERS
     // ─────────────────────────────────────────────────────────
-    const toggleSuggestion = (skill) => {
-        setSuggestions(prev => prev.map(s => s.skill === skill ? { ...s, selected: !s.selected } : s))
-    }
+    const toggleSuggestion = useCallback((idx) => {
+        setSuggestions(prev => prev.map((s, i) => i === idx ? { ...s, selected: !s.selected } : s))
+    }, [])
 
-    const toggleCustomSkill = (skill) => {
-        setCustomSkills(prev => prev.map(s => s.skill === skill ? { ...s, selected: !s.selected } : s))
-    }
+    const toggleCustomSkill = useCallback((idx) => {
+        setCustomSkills(prev => prev.map((s, i) => i === idx ? { ...s, selected: !s.selected } : s))
+    }, [])
 
     const addCustomSkill = () => {
         const trimmed = customSkillInput.trim()
@@ -399,36 +353,26 @@ export default function OptimizeFlow({ formData, onCancel }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [report, selectedSkills])
 
-    const handleGenerate = useCallback(async () => {
-        if (!chosenSummaryText) return
+    const handleGenerate = useCallback(() => {
+        if (!chosenSummaryText || step === 3) return
+        const summaryLabel = chosenSummary === 'A'
+            ? (options?.summaryA?.label || 'Technical depth focus')
+            : (options?.summaryB?.label || 'Role fit focus')
+
+        setBuildPayload({
+            confirmedSkills: selectedSkills,
+            chosenSummary: chosenSummaryText,
+            skillsWithEvidence: finalSkillsWithEvidence,
+            irrelevantSkillsToDeprioritize: [],
+            summaryLabel
+        })
         setStep(3)
-        try {
-            const summaryLabel = chosenSummary === 'A'
-                ? (options?.summaryA?.label || 'Technical depth focus')
-                : (options?.summaryB?.label || 'Role fit focus')
-
-            const data = await generateTailoredResume({
-                reportId: report._id,
-                confirmedSkills: selectedSkills,
-                chosenSummary: chosenSummaryText,
-                skillsWithEvidence: finalSkillsWithEvidence,
-                irrelevantSkillsToDeprioritize: [],
-                summaryLabel
-            })
-
-            // Update context so report page has the data immediately
-            setReport(prev => prev ? { ...prev, tailoredResume: data.tailoredResume } : prev)
-            navigate(`/interview/${report._id}?tab=resume`, { replace: true })
-        } catch (err) {
-            toast.error('Resume generation failed — please try again.')
-            setStep(2)
-        }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [report, chosenSummary, chosenSummaryText, options, selectedSkills, finalSkillsWithEvidence])
+    }, [step, chosenSummary, chosenSummaryText, options, selectedSkills, finalSkillsWithEvidence])
 
     const handleCloseAttempt = () => setShowConfirm(true)
 
     const handleLeave = () => {
+        liveBuildAbortRef.current?.()
         abortRef.current?.abort()
         onCancel()
     }
@@ -444,11 +388,9 @@ export default function OptimizeFlow({ formData, onCancel }) {
             <div className="of-header">
                 <span className="of-header__title">Tailor your resume</span>
                 <StepIndicator step={step} />
-                {step !== 3 && (
-                    <button className="of-header__close" onClick={handleCloseAttempt} aria-label="Close">
-                        ✕
-                    </button>
-                )}
+                <button className="of-header__close" onClick={handleCloseAttempt} aria-label="Close">
+                    ✕
+                </button>
             </div>
 
             {/* Confirm dialog */}
@@ -456,13 +398,14 @@ export default function OptimizeFlow({ formData, onCancel }) {
                 <ConfirmDialog
                     reportExists={report !== null}
                     reportId={report?._id}
+                    onAbortStream={() => liveBuildAbortRef.current?.()}
                     onLeave={handleLeave}
                     onStay={() => setShowConfirm(false)}
                 />
             )}
 
             {/* Body */}
-            <div className="of-body">
+            <div className={`of-body ${step === 3 ? 'of-body--live' : ''}`}>
 
                 {/* ══════════════════════ STEP 1 ══════════════════════ */}
                 {step === 1 && (
@@ -475,7 +418,7 @@ export default function OptimizeFlow({ formData, onCancel }) {
                         {/* While analyzing: status + skeletons */}
                         {isPending && (
                             <div className="of-step1__loading-block">
-                                <AnalyzeStatus statuses={ANALYZE_STATUSES} currentIdx={analyzeIdx} />
+                                <AnalyzeStatus active={isPending} />
                                 <div className="of-step1__skeletons">
                                     {[0, 1].map(i => <SkeletonCard key={i} />)}
                                 </div>
@@ -490,19 +433,21 @@ export default function OptimizeFlow({ formData, onCancel }) {
                                         No skill gaps identified — your skills are a strong match. You can still add custom skills below.
                                     </div>
                                 ) : (
-                                    suggestions.map(item => (
+                                    suggestions.map((item, idx) => (
                                         <SkillCard
-                                            key={item.skill}
+                                            key={`${item.skill}-${idx}`}
                                             item={item}
+                                            index={idx}
                                             onToggle={toggleSuggestion}
                                         />
                                     ))
                                 )}
 
-                                {customSkills.map(item => (
+                                {customSkills.map((item, idx) => (
                                     <SkillCard
-                                        key={item.skill}
+                                        key={`custom-${item.skill}-${idx}`}
                                         item={item}
+                                        index={idx}
                                         onToggle={toggleCustomSkill}
                                     />
                                 ))}
@@ -522,6 +467,7 @@ export default function OptimizeFlow({ formData, onCancel }) {
                                 disabled={customSkills.length >= 3}
                             />
                             <button
+                                type="button"
                                 className="of-custom-skill__add"
                                 onClick={addCustomSkill}
                                 disabled={!customSkillInput.trim() || customSkills.length >= 3}
@@ -531,11 +477,12 @@ export default function OptimizeFlow({ formData, onCancel }) {
                         </div>
 
                         {/* Tips */}
-                        <RotatingTip tipIndex={tipIndex} tipVisible={tipVisible} />
+                        <RotatingTip />
 
                         {/* Footer */}
                         <div className="of-footer">
                             <button
+                                type="button"
                                 className="of-skip-link"
                                 onClick={() => handleNext(true)}
                                 disabled={isPending || step1Loading}
@@ -543,6 +490,7 @@ export default function OptimizeFlow({ formData, onCancel }) {
                                 Skip for now
                             </button>
                             <button
+                                type="button"
                                 className={`of-btn of-btn--primary ${step1Loading ? 'of-btn--loading' : ''}`}
                                 onClick={() => handleNext(false)}
                                 disabled={isPending || !canGoNext || step1Loading}
@@ -666,12 +614,25 @@ export default function OptimizeFlow({ formData, onCancel }) {
                 )}
 
                 {/* ══════════════════════ STEP 3 ══════════════════════ */}
-                {step === 3 && (
-                    <div className="of-step3">
-                        <h2>Building your resume…</h2>
-                        <p>This usually takes 15–30 seconds. Please don't close the window.</p>
-                        <BuildingView />
-                    </div>
+                {step === 3 && report && buildPayload && (
+                    <LiveBuildView
+                        reportId={report._id}
+                        payload={buildPayload}
+                        abortSignalRef={liveBuildAbortRef}
+                        onDone={(tailoredResume) => {
+                            setReport(prev => prev ? { ...prev, tailoredResume } : prev)
+                            navigate(`/interview/${report._id}?tab=resume`, { replace: true })
+                        }}
+                        onCancel={handleCloseAttempt}
+                        onError={() => {
+                            setBuildPayload(null)
+                            setStep(2)
+                        }}
+                        onViewReport={() => {
+                            liveBuildAbortRef.current?.()
+                            navigate(`/interview/${report._id}?tab=resume`, { replace: true })
+                        }}
+                    />
                 )}
 
             </div>

@@ -66,6 +66,7 @@ EXTRACTION RULES:
         contents: prompt,
         config: {
             temperature: 0,
+            thinkingConfig: { thinkingBudget: 0 },
             responseMimeType: 'application/json',
             responseSchema: zodToJsonSchema(atsInputsSchema)
         }

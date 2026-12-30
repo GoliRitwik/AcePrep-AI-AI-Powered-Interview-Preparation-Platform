@@ -74,6 +74,13 @@ $text-muted:      rgba(255,255,255,0.4);
     &::-webkit-scrollbar {
         display: none;
     }
+
+    &--live {
+        max-width: 100%;
+        padding: 0;
+        overflow: hidden;
+        min-height: 0;
+    }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -277,7 +284,8 @@ $shimmer-bg: linear-gradient(
     border-radius: 8px;
     background: $bg-card;
     cursor: pointer;
-    transition: border-color 0.15s, background 0.15s;
+    user-select: none;
+    transition: border-color 0.1s, background 0.1s;
 
     &:hover {
         border-color: $border-subtle;
@@ -287,6 +295,11 @@ $shimmer-bg: linear-gradient(
     &--selected {
         border-color: rgba($accent, 0.5);
         background: rgba($accent, 0.05);
+
+        &:hover {
+            border-color: rgba($accent, 0.7);
+            background: rgba($accent, 0.08);
+        }
     }
 
     &--disabled {

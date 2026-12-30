@@ -117,6 +117,18 @@ export const downloadTailoredResumePdf = async (reportId) => {
 
 
 /**
+ * @description Download the saved tailored resume Word (.docx). No AI call.
+ */
+export const downloadTailoredResumeWord = async (reportId) => {
+    const response = await api.get(
+        `/api/interview/resume/docx/${reportId}`,
+        { responseType: 'blob' }
+    )
+    return response.data
+}
+
+
+/**
  * @description Edit tailored resume content in place (live preview or save).
  * @param {string} reportId
  * @param {object} content - sanitized resume content

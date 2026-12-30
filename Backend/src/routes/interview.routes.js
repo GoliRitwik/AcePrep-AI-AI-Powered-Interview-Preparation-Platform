@@ -63,11 +63,25 @@ interviewRouter.post("/resume/pdf/:interviewReportId", authMiddleware.authUser, 
 interviewRouter.post("/resume/generate/:reportId", authMiddleware.authUser, interviewController.generateTailoredResumeController)
 
 /**
+ * @route POST /api/interview/resume/generate-stream/:reportId
+ * @description Stream tailored resume build stages + annotated HTML via SSE.
+ * @access private
+ */
+interviewRouter.post("/resume/generate-stream/:reportId", authMiddleware.authUser, interviewController.generateTailoredResumeStreamController)
+
+/**
  * @route GET /api/interview/resume/pdf/:reportId
  * @description Download the saved tailored resume as PDF. No AI call.
  * @access private
  */
 interviewRouter.get("/resume/pdf/:reportId", authMiddleware.authUser, interviewController.downloadTailoredResumePdfController)
+
+/**
+ * @route GET /api/interview/resume/docx/:reportId
+ * @description Download the saved tailored resume as Word (.docx). No AI call.
+ * @access private
+ */
+interviewRouter.get("/resume/docx/:reportId", authMiddleware.authUser, interviewController.downloadTailoredResumeWordController)
 
 /**
  * @route PATCH /api/interview/resume/:reportId

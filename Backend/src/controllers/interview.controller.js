@@ -1,6 +1,8 @@
 const pdfParse = require("pdf-parse")
 const { generateInterviewReport, generateResumePdf, generatePdfFromHtml, generateTailoredResume, buildResumeHtml, scoreResumeComparison, resumeContentToText, generateSummaryOptions } = require("../services/ai.service")
 const { ensureAtsCache, scoreResume, buildScoreExplanation } = require("../services/ats.service")
+const { generateDocxFromResume } = require("../services/docx.service")
+const { buildChangeMap } = require("../utils/changeMap")
 const interviewReportModel = require("../models/interviewReport.model")
 const { nanoid } = require("nanoid")
 
@@ -360,6 +362,197 @@ async function generateTailoredResumeController(req, res) {
 
 
 /**
+ * POST /api/interview/resume/generate-stream/:reportId
+ * Streams build stages (started -> content -> scoring -> done/error) via SSE.
+ * Runs ATS extraction cache in parallel with resume generation and persists once atomically.
+ */
+async function generateTailoredResumeStreamController(req, res) {
+    let report
+    try {
+        report = await interviewReportModel.findById(req.params.reportId)
+    } catch (err) {
+        return res.status(400).json({ success: false, message: 'Invalid report ID.' })
+    }
+
+    if (!report) return res.status(404).json({ success: false, message: 'Report not found.' })
+    if (report.user.toString() !== req.user.id.toString())
+        return res.status(403).json({ success: false, message: 'Not authorised.' })
+
+    // Set SSE headers
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.setHeader('Cache-Control', 'no-cache, no-transform')
+    res.setHeader('Connection', 'keep-alive')
+    res.setHeader('X-Accel-Buffering', 'no')
+    if (typeof res.flushHeaders === 'function') res.flushHeaders()
+
+    let clientClosed = false
+    res.on('close', () => {
+        if (!res.writableEnded) clientClosed = true
+    })
+
+    const sendEvent = (payload) => {
+        if (!res.writableEnded && !clientClosed) {
+            res.write(`data: ${JSON.stringify(payload)}\n\n`)
+        }
+    }
+
+    // Keep-alive ping every 15s for Render proxy
+    const pingTimer = setInterval(() => {
+        if (!res.writableEnded && !clientClosed) {
+            res.write(': ping\n\n')
+        }
+    }, 15000)
+
+    try {
+        const {
+            confirmedSkills = [],
+            chosenSummary = null,
+            skillsWithEvidence = [],
+            irrelevantSkillsToDeprioritize = [],
+            summaryLabel = ''
+        } = req.body || {}
+
+        sendEvent({ stage: 'started' })
+
+        // Start ATS cache extraction in parallel on a plain shadow object
+        const atsTarget = {
+            jobDescription: report.jobDescription,
+            resume: report.resume,
+            atsCache: report.atsCache
+        }
+        const cachePromise = ensureAtsCache(atsTarget).catch((err) => {
+            console.error('Stream ATS cache failed (non-blocking):', err.message)
+            return null
+        })
+
+        // Generate structured content + clean HTML
+        const { content, html: cleanHtml } = await generateTailoredResume({
+            resume: report.resume,
+            selfDescription: report.selfDescription,
+            jobDescription: report.jobDescription,
+            confirmedSkills,
+            chosenSummary,
+            skillsWithEvidence,
+            irrelevantSkillsToDeprioritize
+        })
+
+        if (clientClosed) return
+
+        // Compute deterministic changeMap + annotated HTML for the live replay (never persisted)
+        const changeMap = buildChangeMap({
+            content,
+            originalText: report.resume || '',
+            confirmedSkills,
+            summaryLabel
+        })
+        const annotatedHtml = buildResumeHtml(content, { changeMap })
+
+        sendEvent({
+            stage: 'content',
+            html: annotatedHtml,
+            changeMap,
+            content
+        })
+
+        sendEvent({ stage: 'scoring' })
+
+        // Wait for ATS cache, then score deterministically in JS
+        const cache = await cachePromise
+        if (clientClosed) return
+
+        let scoreAvailable = false
+        let scoring = null
+        let atsBefore = null
+        let atsAfter = null
+        let keywordsGained = []
+
+        if (cache && cache.requirements && cache.original) {
+            try {
+                const before = cache.original
+                const tailoredText = resumeContentToText(content)
+                const after = scoreResume({
+                    text: tailoredText,
+                    requirements: cache.requirements,
+                    facts: cache.facts
+                })
+
+                const beforeMatchedTerms = new Set((before.matched || []).map(m => m.term.toLowerCase()))
+                keywordsGained = (after.matched || [])
+                    .filter(m => !beforeMatchedTerms.has(m.term.toLowerCase()))
+                    .map(m => m.term)
+
+                atsBefore = before.score
+                atsAfter = after.score
+                scoring = {
+                    version: 2,
+                    before,
+                    after,
+                    keywordsGained,
+                    explanation: buildScoreExplanation(after)
+                }
+                scoreAvailable = true
+            } catch (scoreErr) {
+                console.error('Stream deterministic scoring failed (non-blocking):', scoreErr.message)
+            }
+        }
+
+        // Single atomic write: save cleanHtml + scoring + atsCache
+        const tailoredResume = {
+            content,
+            html: cleanHtml,
+            scoring,
+            generatedAt: new Date(),
+            atsBefore,
+            atsAfter,
+            matchedBefore: [],
+            matchedAfter: [],
+            missingAfter: [],
+            keywordsGained,
+            changes: {
+                skillsAdded: confirmedSkills,
+                skillsDeprioritized: irrelevantSkillsToDeprioritize,
+                summaryAngle: summaryLabel,
+                summaryText: chosenSummary
+            }
+        }
+
+        const setPayload = { tailoredResume }
+        if (cache) setPayload.atsCache = cache
+
+        const updatedReport = await interviewReportModel.findOneAndUpdate(
+            { _id: report._id, user: req.user.id },
+            { $set: setPayload },
+            { new: true }
+        )
+
+        sendEvent({
+            stage: 'done',
+            tailoredResume: updatedReport?.tailoredResume || tailoredResume,
+            scoreAvailable
+        })
+    } catch (err) {
+        console.error('generateTailoredResumeStreamController error:', err)
+        const isQuota = err?.status === 429 ||
+            err?.statusCode === 429 ||
+            /429|quota|rate.?limit|RESOURCE_EXHAUSTED/i.test(err?.message || '')
+
+        sendEvent({
+            stage: 'error',
+            status: isQuota ? 429 : (err?.status || 500),
+            message: isQuota
+                ? 'AI quota reached. Try again in a minute.'
+                : (err?.message || 'Resume generation failed. Please try again.')
+        })
+    } finally {
+        clearInterval(pingTimer)
+        if (!res.writableEnded) {
+            res.end()
+        }
+    }
+}
+
+
+/**
  * PATCH /api/interview/resume/:reportId
  * In-place editing of tailored resume content with live re-render and deterministic re-score.
  */
@@ -507,9 +700,40 @@ async function downloadTailoredResumePdfController(req, res) {
             'Content-Type': 'application/pdf',
             'Content-Disposition': `attachment; filename="resume.pdf"`
         })
-        return res.send(pdfBuffer)
+        return res.send(Buffer.from(pdfBuffer))
     } catch (err) {
         console.error('downloadTailoredResumePdfController error:', err)
+        return res.status(500).json({ success: false, message: err.message })
+    }
+}
+
+
+/**
+ * GET /api/interview/resume/docx/:reportId
+ * Builds and streams a Word (.docx) document for the saved tailored resume.
+ * Does NOT trigger any AI call.
+ */
+async function downloadTailoredResumeWordController(req, res) {
+    try {
+        const report = await interviewReportModel.findById(req.params.reportId)
+        if (!report) return res.status(404).json({ success: false, message: 'Report not found.' })
+        if (report.user.toString() !== req.user.id.toString())
+            return res.status(403).json({ success: false, message: 'Not authorised.' })
+        if (!report.tailoredResume || (!report.tailoredResume.content && !report.tailoredResume.html))
+            return res.status(404).json({ success: false, message: 'No tailored resume found. Build one first.' })
+
+        const docxBuffer = await generateDocxFromResume(
+            report.tailoredResume.content,
+            report.tailoredResume.html
+        )
+
+        res.set({
+            'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'Content-Disposition': 'attachment; filename="resume.docx"'
+        })
+        return res.send(Buffer.from(docxBuffer))
+    } catch (err) {
+        console.error('downloadTailoredResumeWordController error:', err)
         return res.status(500).json({ success: false, message: err.message })
     }
 }
@@ -526,6 +750,8 @@ module.exports = {
     toggleShareController,
     getSharedReportController,
     generateTailoredResumeController,
+    generateTailoredResumeStreamController,
     downloadTailoredResumePdfController,
+    downloadTailoredResumeWordController,
     updateTailoredResumeController
 }

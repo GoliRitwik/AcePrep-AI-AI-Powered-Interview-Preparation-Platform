@@ -1,9 +1,6 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react'
-import toast from 'react-hot-toast'
+import React, { useState, useEffect, useCallback } from 'react'
+import ResumePaper, { A4_WIDTH, A4_HEIGHT } from './ResumePaper.jsx'
 import './ResumePreview.scss'
-
-const A4_WIDTH = 794
-const A4_HEIGHT = 1123
 
 export default function ResumePreview({
     html,
@@ -15,133 +12,61 @@ export default function ResumePreview({
     onToggleEdit,
     onDownloadPdf,
     pdfLoading = false,
+    onDownloadWord,
+    wordLoading = false,
     onRebuild
 }) {
-    const containerRef = useRef(null)
-    const iframeRef = useRef(null)
-    const [rawHeight, setRawHeight] = useState(A4_HEIGHT)
-    const [scale, setScale] = useState(1)
+    const [scale, setScale] = useState(0.92)
+    const [fitScale, setFitScale] = useState(0.92)
     const [zoomMode, setZoomMode] = useState('fit') // 'fit' | 'manual'
-    const [zoomPercent, setZoomPercent] = useState(100)
+    const [zoomPercent, setZoomPercent] = useState(92)
     const [pages, setPages] = useState(1)
     const [currentPage, setCurrentPage] = useState(1)
-    const [loaded, setLoaded] = useState(false)
     const [menuOpen, setMenuOpen] = useState(false)
-    const savedScrollTopRef = useRef(0)
 
-    // ─────────────────────────────────────────────────────────────
-    // MEASURE IFRAME HEIGHT
-    // ─────────────────────────────────────────────────────────────
-    const measureIframe = useCallback(() => {
-        const iframe = iframeRef.current
-        if (!iframe || !iframe.contentDocument) return
-
-        try {
-            const doc = iframe.contentDocument
-            const docEl = doc.documentElement
-            const body = doc.body
-            const measured = Math.max(
-                docEl ? docEl.scrollHeight : 0,
-                body ? body.scrollHeight : 0,
-                A4_HEIGHT
-            )
-
-            if (measured > 0) {
-                setRawHeight(measured)
-                const computedPages = Math.max(1, Math.ceil(measured / A4_HEIGHT))
-                setPages(computedPages)
-                onMeasured?.({ height: measured, pages: computedPages })
-                setLoaded(true)
-            }
-        } catch (e) {
-            // sandbox without allow-same-origin would throw; our sandbox has allow-same-origin
-            console.warn('Could not measure iframe:', e)
+    const handleFitScaleChange = useCallback((nextFit) => {
+        setFitScale(nextFit)
+        if (zoomMode === 'fit') {
+            setScale(nextFit)
+            setZoomPercent(Math.round(nextFit * 100))
         }
+    }, [zoomMode])
+
+    const handleMeasured = useCallback(({ height, pages: p }) => {
+        setPages(prev => (prev !== p ? p : prev))
+        onMeasured?.({ height, pages: p })
     }, [onMeasured])
 
-    // Re-measure on html change & listen to font loading
-    useEffect(() => {
-        setLoaded(false)
-        const iframe = iframeRef.current
-        if (!iframe) return
-
-        const handleLoad = () => {
-            measureIframe()
-            // Re-measure after web fonts finish loading inside iframe
-            try {
-                if (iframe.contentDocument?.fonts?.ready) {
-                    iframe.contentDocument.fonts.ready.then(() => {
-                        measureIframe()
-                    })
-                }
-            } catch (_) {}
-        }
-
-        iframe.addEventListener('load', handleLoad)
-        return () => iframe.removeEventListener('load', handleLoad)
-    }, [html, measureIframe])
-
-    // Preserve scrollTop across html updates
-    useEffect(() => {
-        if (containerRef.current && savedScrollTopRef.current > 0) {
-            containerRef.current.scrollTop = savedScrollTopRef.current
-        }
-    }, [html, rawHeight])
-
-    // ─────────────────────────────────────────────────────────────
-    // FIT SCALE CALCULATION
-    // ─────────────────────────────────────────────────────────────
-    const calculateFitScale = useCallback(() => {
-        if (!containerRef.current) return 1
-        const availableWidth = containerRef.current.clientWidth - 48 // 24px padding each side
-        if (availableWidth <= 0) return 1
-        const fit = availableWidth / A4_WIDTH
-        return Math.max(0.4, Math.min(1.4, fit))
+    const handleScrollPositionChange = useCallback((scrollTop, activeScale, totalPages) => {
+        const pageHeight = A4_HEIGHT * activeScale
+        const current = Math.min(totalPages, Math.max(1, Math.floor((scrollTop + 40) / pageHeight) + 1))
+        setCurrentPage(prev => (prev !== current ? current : prev))
     }, [])
 
-    const updateScale = useCallback(() => {
-        const fit = calculateFitScale()
-        if (zoomMode === 'fit') {
-            setScale(fit)
-            setZoomPercent(Math.round(fit * 100))
-        }
-    }, [calculateFitScale, zoomMode])
-
-    useEffect(() => {
-        updateScale()
-        const ro = new ResizeObserver(updateScale)
-        if (containerRef.current) ro.observe(containerRef.current)
-        return () => ro.disconnect()
-    }, [updateScale])
-
-    // ─────────────────────────────────────────────────────────────
-    // ZOOM CONTROLS (50% to 150% of fit scale in 10% steps)
-    // ─────────────────────────────────────────────────────────────
     const handleZoomIn = () => {
-        const fit = calculateFitScale()
         setZoomMode('manual')
         setScale(prev => {
-            const next = Math.min(fit * 1.5, prev + 0.1)
+            const maxScale = Math.max(1.5, fitScale * 1.5)
+            const next = Math.min(maxScale, Math.round((prev + 0.1) * 100) / 100)
             setZoomPercent(Math.round(next * 100))
             return next
         })
     }
 
     const handleZoomOut = () => {
-        const fit = calculateFitScale()
         setZoomMode('manual')
         setScale(prev => {
-            const next = Math.max(fit * 0.5, prev - 0.1)
+            const minScale = Math.min(0.5, fitScale * 0.5)
+            const next = Math.max(minScale, Math.round((prev - 0.1) * 100) / 100)
             setZoomPercent(Math.round(next * 100))
             return next
         })
     }
 
     const handleZoomFit = () => {
-        const fit = calculateFitScale()
         setZoomMode('fit')
-        setScale(fit)
-        setZoomPercent(Math.round(fit * 100))
+        setScale(fitScale)
+        setZoomPercent(Math.round(fitScale * 100))
     }
 
     const handleZoom100 = () => {
@@ -150,9 +75,6 @@ export default function ResumePreview({
         setZoomPercent(100)
     }
 
-    // ─────────────────────────────────────────────────────────────
-    // KEYBOARD SHORTCUTS (Ctrl/Cmd + "+" / "-" / "0")
-    // ─────────────────────────────────────────────────────────────
     const handleKeyDown = (e) => {
         if (!e.ctrlKey && !e.metaKey) return
         if (e.key === '=' || e.key === '+') {
@@ -167,28 +89,12 @@ export default function ResumePreview({
         }
     }
 
-    // ─────────────────────────────────────────────────────────────
-    // SCROLL LISTENER (CURRENT PAGE TRACKER)
-    // ─────────────────────────────────────────────────────────────
-    const handleScroll = () => {
-        if (!containerRef.current) return
-        const st = containerRef.current.scrollTop
-        savedScrollTopRef.current = st
-        const pageHeight = A4_HEIGHT * scale
-        const current = Math.min(pages, Math.max(1, Math.floor((st + 40) / pageHeight) + 1))
-        setCurrentPage(current)
-    }
-
-    // Close menu when clicking outside
     useEffect(() => {
         if (!menuOpen) return
         const close = () => setMenuOpen(false)
         window.addEventListener('click', close)
         return () => window.removeEventListener('click', close)
     }, [menuOpen])
-
-    const wrapperWidth = A4_WIDTH * scale
-    const wrapperHeight = rawHeight * scale
 
     return (
         <div className="resume-preview-workspace" onKeyDown={handleKeyDown} tabIndex={0}>
@@ -203,13 +109,14 @@ export default function ResumePreview({
                     </span>
                     {pages > 1 && (
                         <span className="preview-toolbar__spill-chip" title="Resume exceeds 1 page">
-                            ⚠ Spills onto page {pages}
+                            Spills onto page {pages}
                         </span>
                     )}
                 </div>
 
                 <div className="preview-toolbar__center">
                     <button
+                        type="button"
                         className="preview-toolbar__zoom-btn"
                         onClick={handleZoomOut}
                         title="Zoom out (Ctrl + -)"
@@ -218,6 +125,7 @@ export default function ResumePreview({
                         −
                     </button>
                     <button
+                        type="button"
                         className={`preview-toolbar__zoom-btn ${zoomMode === 'fit' ? 'preview-toolbar__zoom-btn--active' : ''}`}
                         onClick={handleZoomFit}
                         title="Fit to width (Ctrl + 0)"
@@ -225,6 +133,7 @@ export default function ResumePreview({
                         Fit
                     </button>
                     <button
+                        type="button"
                         className={`preview-toolbar__zoom-btn ${scale === 1 && zoomMode === 'manual' ? 'preview-toolbar__zoom-btn--active' : ''}`}
                         onClick={handleZoom100}
                         title="Actual size 100%"
@@ -232,6 +141,7 @@ export default function ResumePreview({
                         100%
                     </button>
                     <button
+                        type="button"
                         className="preview-toolbar__zoom-btn"
                         onClick={handleZoomIn}
                         title="Zoom in (Ctrl + +)"
@@ -244,15 +154,17 @@ export default function ResumePreview({
 
                 <div className="preview-toolbar__right">
                     <button
+                        type="button"
                         className={`preview-toolbar__btn preview-toolbar__btn--edit ${isEditing ? 'is-active' : ''}`}
                         onClick={onToggleEdit}
                         disabled={!hasContent}
                         title={!hasContent ? 'Rebuild once to enable editing' : (isEditing ? 'Done editing' : 'Edit resume')}
                     >
-                        {isEditing ? '✓ Done' : '✎ Edit'}
+                        {isEditing ? '✓ Done' : 'Edit'}
                     </button>
 
                     <button
+                        type="button"
                         className="preview-toolbar__btn preview-toolbar__btn--primary"
                         onClick={onDownloadPdf}
                         disabled={pdfLoading || !html}
@@ -261,14 +173,17 @@ export default function ResumePreview({
                     </button>
 
                     <button
+                        type="button"
                         className="preview-toolbar__btn preview-toolbar__btn--secondary"
-                        onClick={() => toast('Word download coming soon', { icon: '📄' })}
+                        onClick={onDownloadWord}
+                        disabled={wordLoading || !html}
                     >
-                        ↓ Word
+                        {wordLoading ? 'Generating…' : '↓ Download Word'}
                     </button>
 
                     <div className="preview-toolbar__overflow-wrap" onClick={e => e.stopPropagation()}>
                         <button
+                            type="button"
                             className="preview-toolbar__overflow-btn"
                             onClick={() => setMenuOpen(o => !o)}
                             aria-label="More options"
@@ -279,6 +194,7 @@ export default function ResumePreview({
                         {menuOpen && (
                             <div className="preview-toolbar__dropdown">
                                 <button
+                                    type="button"
                                     onClick={() => {
                                         setMenuOpen(false)
                                         onRebuild?.()
@@ -299,75 +215,18 @@ export default function ResumePreview({
                 </div>
             )}
 
-            {/* ── SCROLL CONTAINER ── */}
-            <div
-                className="preview-scroll-container"
-                ref={containerRef}
-                onScroll={handleScroll}
-            >
-                {!html || !loaded ? (
-                    <div
-                        className="preview-paper-skeleton"
-                        style={{
-                            width: wrapperWidth || A4_WIDTH,
-                            minHeight: wrapperHeight || A4_HEIGHT
-                        }}
-                    >
-                        <div className="preview-paper-skeleton__line preview-paper-skeleton__line--title" />
-                        <div className="preview-paper-skeleton__line preview-paper-skeleton__line--sub" />
-                        <div className="preview-paper-skeleton__line preview-paper-skeleton__line--sec" />
-                        <div className="preview-paper-skeleton__line preview-paper-skeleton__line--w100" />
-                        <div className="preview-paper-skeleton__line preview-paper-skeleton__line--w90" />
-                        <div className="preview-paper-skeleton__line preview-paper-skeleton__line--w80" />
-                        <div className="preview-paper-skeleton__line preview-paper-skeleton__line--sec" />
-                        <div className="preview-paper-skeleton__line preview-paper-skeleton__line--w100" />
-                        <div className="preview-paper-skeleton__line preview-paper-skeleton__line--w90" />
-                        <div className="preview-paper-skeleton__line preview-paper-skeleton__line--w70" />
-                    </div>
-                ) : null}
-
-                {/* ── PAPER WRAPPER ── */}
-                <div
-                    className="preview-paper-wrapper"
-                    style={{
-                        width: wrapperWidth,
-                        height: wrapperHeight,
-                        display: html ? 'block' : 'none'
-                    }}
-                >
-                    <iframe
-                        ref={iframeRef}
-                        srcDoc={html}
-                        scrolling="no"
-                        sandbox="allow-same-origin"
-                        title="Resume preview"
-                        className="preview-iframe"
-                        style={{
-                            width: A4_WIDTH,
-                            height: rawHeight,
-                            transform: `scale(${scale})`,
-                            transformOrigin: 'top left'
-                        }}
-                    />
-
-                    {/* Page split indicators if pages > 1 */}
-                    {pages > 1 && Array.from({ length: pages - 1 }).map((_, i) => {
-                        const pageNum = i + 2
-                        const topPosition = (pageNum - 1) * A4_HEIGHT * scale
-                        return (
-                            <div
-                                key={pageNum}
-                                className="page-break-line"
-                                style={{ top: `${topPosition}px` }}
-                            >
-                                <span className="page-break-line__badge">
-                                    Page {pageNum} starts here
-                                </span>
-                            </div>
-                        )
-                    })}
-                </div>
-            </div>
+            {/* ── SHARED PAPER VIEWER ── */}
+            <ResumePaper
+                html={html}
+                scale={scale}
+                zoomMode={zoomMode}
+                maxFitScale={0.92}
+                onScaleChange={handleFitScaleChange}
+                onMeasured={handleMeasured}
+                onScrollPositionChange={handleScrollPositionChange}
+                showPageBreaks={true}
+                preserveScroll={true}
+            />
         </div>
     )
 }

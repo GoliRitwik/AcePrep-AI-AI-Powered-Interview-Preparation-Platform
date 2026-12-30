@@ -33,6 +33,53 @@
         scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
         &::-webkit-scrollbar { width: 4px; }
         &::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 2px; }
+
+        &--live {
+            max-width: 1120px;
+            width: 94vw;
+            height: 86vh;
+            max-height: 86vh;
+            padding: 0;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            background: #0f0f0f;
+            border-color: #1e1e1e;
+        }
+    }
+
+    &__live-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 20px;
+        border-bottom: 1px solid #1e1e1e;
+        flex-shrink: 0;
+
+        .resume-builder-modal__steps {
+            margin-bottom: 0;
+            flex: 1;
+            max-width: 340px;
+            margin: 0 20px;
+        }
+
+        .resume-builder-modal__close {
+            position: static;
+        }
+    }
+
+    &__live-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: #ffffff;
+        white-space: nowrap;
+    }
+
+    &__live-body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        overflow: hidden;
     }
 
     &__close {

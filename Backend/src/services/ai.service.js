@@ -26,7 +26,7 @@ const BANNED_WORDS = [
     "team player", "hardworking", "leveraging", "showcasing", "utilizing"
 ]
 
-const MAX_RESUME_RETRIES = 2
+const MAX_RESUME_RETRIES = 1
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HTML SAFETY
@@ -162,9 +162,10 @@ async function generateInterviewReport({ resume, selfDescription, jobDescription
 async function generatePdfFromHtml(htmlContent) {
   let browser = null
   try {
-    const isProduction = process.env.NODE_ENV === "production"
+    const useSparticuz =
+      process.env.NODE_ENV === "production" && process.platform === "linux"
 
-    if (isProduction) {
+    if (useSparticuz) {
       const chromium = require("@sparticuz/chromium")
       const puppeteerCore = require("puppeteer-core")
 
@@ -196,7 +197,7 @@ async function generatePdfFromHtml(htmlContent) {
       margin: { top: "0mm", bottom: "0mm", left: "0mm", right: "0mm" }
     })
 
-    return pdfBuffer
+    return Buffer.from(pdfBuffer)
 
   } finally {
     if (browser) {
@@ -206,35 +207,56 @@ async function generatePdfFromHtml(htmlContent) {
 }
 
 
-function buildResumeHtml(content) {
+function buildResumeHtml(content, options = {}) {
     const e = escapeHtml
+    const changeMap = options && options.changeMap ? options.changeMap : null
 
-    const skillsRowsHtml = (content.skillsRows || []).map(row => {
+    const skillsRowsHtml = (content.skillsRows || []).map((row, rowIdx) => {
         const items = Array.isArray(row.items) ? row.items : (row.label ? [row] : [])
-        return `<div class="skills-row">${items.map(item =>
-            `<span class="skill-item"><strong>${e(item.label)}:</strong> ${e(item.value)}</span>`
-        ).join('\n      ')
+        return `<div class="skills-row">${items.map((item, itemIdx) => {
+            let attrs = ''
+            if (changeMap) {
+                const info = changeMap.skills?.[rowIdx]?.[itemIdx] || { change: 'kept', terms: [] }
+                const termsAttr = (info.terms || []).join(', ')
+                attrs = ` data-change="${e(info.change)}" data-terms="${e(termsAttr)}"`
+            }
+            return `<span class="skill-item"${attrs}><strong>${e(item.label)}:</strong> ${e(item.value)}</span>`
+        }).join('\n      ')
         }</div>`
     }).join('\n  ')
 
     const internshipsHtml = (content.internships || []).length > 0 ? `
     <div class="section">
       <div class="section-title">Internships</div>
-      ${(content.internships || []).map(org => `
+      ${(content.internships || []).map((org, orgIdx) => `
         <div class="org-title">${e(org.organisation)}</div>
         <ul>
-          ${(org.bullets || []).map(b => `<li>${e(b)}</li>`).join('\n          ')}
+          ${(org.bullets || []).map((b, bIdx) => {
+              const attr = changeMap
+                  ? ` data-change="${e(changeMap.internships?.[orgIdx]?.bullets?.[bIdx] || 'kept')}"`
+                  : ''
+              return `<li${attr}>${e(b)}</li>`
+          }).join('\n          ')}
         </ul>`).join('')}
     </div>` : ''
 
-    const projectsHtml = (content.projects || []).map(p => `
+    const projectsHtml = (content.projects || []).map((p, projIdx) => `
     <div class="project-header">
       <span class="project-name">${e(p.name)}</span>
       <span class="project-stack">${e(p.stack)}</span>
     </div>
     <ul>
-      ${(p.bullets || []).map(b => `<li>${e(b)}</li>`).join('\n      ')}
+      ${(p.bullets || []).map((b, bIdx) => {
+          const attr = changeMap
+              ? ` data-change="${e(changeMap.projects?.[projIdx]?.bullets?.[bIdx] || 'kept')}"`
+              : ''
+          return `<li${attr}>${e(b)}</li>`
+      }).join('\n      ')}
     </ul>`).join('')
+
+    const summaryAttrs = changeMap
+        ? ` data-change="${e(changeMap.summary?.change || 'rewritten')}" data-label="${e(changeMap.summary?.label || '')}"`
+        : ''
 
     const emailHref = safeHref(`mailto:${content.email}`)
     const githubHref = safeHref(content.githubUrl)
@@ -309,7 +331,7 @@ function buildResumeHtml(content) {
 
 <div class="section">
   <div class="section-title">Summary</div>
-  <p style="font-size:10pt;line-height:1.4;">${e(content.summary)}</p>
+  <p style="font-size:10pt;line-height:1.4;"${summaryAttrs}>${e(content.summary)}</p>
 </div>
 
 <div class="section">

@@ -12,6 +12,8 @@ $text-muted:    rgba(255, 255, 255, 0.4);
 .resume-preview-workspace {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
   height: 100%;
   width: 100%;
   position: relative;
@@ -23,21 +25,22 @@ $text-muted:    rgba(255, 255, 255, 0.4);
 // TOOLBAR
 // ─────────────────────────────────────────────────────────────
 .preview-toolbar {
-  height: 48px;
+  min-height: 48px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
+  padding: 6px 16px;
   background: $bg-card;
   border-bottom: 1px solid $border;
   z-index: 20;
-  gap: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
 
   &__left {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     min-width: 0;
     flex-shrink: 1;
   }
@@ -48,7 +51,7 @@ $text-muted:    rgba(255, 255, 255, 0.4);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 220px;
+    max-width: 180px;
   }
 
   &__pages {
@@ -288,6 +291,7 @@ $text-muted:    rgba(255, 255, 255, 0.4);
 // ─────────────────────────────────────────────────────────────
 .preview-scroll-container {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   scroll-behavior: smooth;
   overscroll-behavior: contain;
@@ -296,9 +300,7 @@ $text-muted:    rgba(255, 255, 255, 0.4);
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  display: block;
 
   &::-webkit-scrollbar {
     width: 6px;
@@ -381,6 +383,19 @@ $text-muted:    rgba(255, 255, 255, 0.4);
   gap: 16px;
   margin: 0 auto;
 
+  &__sec-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 14px;
+  }
+
+  &__rule {
+    height: 1px;
+    width: 100%;
+    background: #d8d8d8;
+  }
+
   &__line {
     height: 12px;
     border-radius: 3px;
@@ -390,7 +405,7 @@ $text-muted:    rgba(255, 255, 255, 0.4);
 
     &--title { height: 24px; width: 45%; margin: 0 auto 12px; }
     &--sub { height: 10px; width: 60%; margin: 0 auto 20px; }
-    &--sec { height: 16px; width: 25%; margin-top: 16px; }
+    &--sec { height: 16px; width: 25%; margin-top: 0; }
     &--w100 { width: 100%; }
     &--w90 { width: 90%; }
     &--w80 { width: 80%; }

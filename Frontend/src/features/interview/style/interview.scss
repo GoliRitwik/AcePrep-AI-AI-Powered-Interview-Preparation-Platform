@@ -221,8 +221,16 @@ $text-muted:      rgba(255,255,255,0.4);
 
   &--resume-active {
     @media (min-width: 1024px) {
+      display: flex;
+      flex-direction: column;
       height: calc(100vh - 56px);
       overflow: hidden;
+
+      .report-tab-bar {
+        position: relative;
+        top: 0;
+        flex-shrink: 0;
+      }
     }
   }
 }
@@ -327,8 +335,11 @@ $text-muted:      rgba(255,255,255,0.4);
     padding: 0;
 
     @media (min-width: 1024px) {
-      height: calc(100vh - 56px - 49px);
+      flex: 1;
+      min-height: 0;
       overflow: hidden;
+      display: flex;
+      flex-direction: column;
     }
   }
 }
@@ -400,11 +411,18 @@ $text-muted:      rgba(255,255,255,0.4);
 }
 
 // ─────────────────────────────────────────────────────────────
-// TAB 1: RESUME
+// TAB 1: RESUME WORKSPACE
 // ─────────────────────────────────────────────────────────────
 .tab-resume {
   width: 100%;
-  height: 100%;
+
+  @media (min-width: 1024px) {
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
 
   &--empty {
     max-width: 800px;
@@ -415,11 +433,12 @@ $text-muted:      rgba(255,255,255,0.4);
   &__grid {
     display: flex;
     width: 100%;
-    height: 100%;
     margin: 0;
 
     @media (min-width: 1024px) {
-      height: calc(100vh - 56px - 49px);
+      flex: 1;
+      min-height: 0;
+      height: 100%;
       overflow: hidden;
     }
 
@@ -432,16 +451,23 @@ $text-muted:      rgba(255,255,255,0.4);
   &__left {
     flex: 1;
     min-width: 0;
+    min-height: 0;
     height: 100%;
     overflow: hidden;
     display: flex;
     flex-direction: column;
+
+    @media (max-width: 1023px) {
+      height: 75vh;
+      min-height: 500px;
+    }
   }
 
   &__right {
     width: 400px;
     flex-shrink: 0;
     height: 100%;
+    min-height: 0;
     overflow-y: auto;
     border-left: 1px solid $border;
     background: $bg-card;
@@ -1121,7 +1147,7 @@ $text-muted:      rgba(255,255,255,0.4);
     }
   }
 
-  .interview-body {
+  .interview-body:not(.interview-body--resume-active) {
     padding: 24px 16px 60px;
   }
 }
@@ -1525,8 +1551,12 @@ $text-muted:      rgba(255,255,255,0.4);
   padding: 20px;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 16px;
-  height: 100%;
+  border: none;
+  border-radius: 0;
+  height: auto;
+  min-height: 100%;
 
   &__explanation {
     font-size: 13px;

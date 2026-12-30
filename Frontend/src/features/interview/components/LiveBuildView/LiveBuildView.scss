@@ -1,0 +1,384 @@
+$bg:             #0f0f0f;
+$bg-card:        #141414;
+$border:         #1e1e1e;
+$border-subtle:  #2a2a2a;
+$accent:         #ec4899;
+$accent-hover:   #d4357f;
+$text-primary:   #ffffff;
+$text-secondary: rgba(255, 255, 255, 0.65);
+$text-muted:     rgba(255, 255, 255, 0.4);
+
+.lv-build {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  background: $bg;
+
+  &__left {
+    flex: 0 0 62%;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  &__right {
+    flex: 0 0 38%;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    border-left: 1px solid $border;
+    background: $bg-card;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  @media (max-width: 1023px) {
+    flex-direction: column;
+    overflow-y: auto;
+
+    &__left {
+      flex: none;
+      width: 100%;
+      height: 55vh;
+      max-height: 55vh;
+    }
+
+    &__right {
+      flex: none;
+      width: 100%;
+      height: auto;
+      min-height: 320px;
+      border-left: none;
+      border-top: 1px solid $border;
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// RIGHT PANEL HEADER
+// ─────────────────────────────────────────────────────────────
+.lv-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-bottom: 1px solid $border;
+  flex-shrink: 0;
+
+  &__status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  &__text {
+    font-size: 14px;
+    font-weight: 600;
+    color: $text-primary;
+  }
+
+  &__elapsed {
+    font-size: 12px;
+    color: $text-muted;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.lv-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: $accent;
+  flex-shrink: 0;
+  animation: lv-dot-pulse 1.3s ease-in-out infinite;
+
+  &--done {
+    background: #22c55e;
+    animation: none;
+  }
+
+  &--error {
+    background: #ef4444;
+    animation: none;
+  }
+}
+
+@keyframes lv-dot-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+// ─────────────────────────────────────────────────────────────
+// SCORE REVEAL BLOCK
+// ─────────────────────────────────────────────────────────────
+.lv-score-reveal {
+  padding: 16px 18px;
+  border-bottom: 1px solid $border;
+  background: rgba(255, 255, 255, 0.02);
+  flex-shrink: 0;
+  animation: lv-slide-in 150ms ease-out;
+}
+
+.lv-scoring-shimmer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  color: $text-muted;
+
+  &__bar {
+    height: 10px;
+    width: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0.12) 50%, rgba(255,255,255,0.04) 100%);
+    background-size: 200% 100%;
+    animation: lv-shimmer 1.4s infinite;
+  }
+}
+
+@keyframes lv-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.lv-score-ready-only {
+  font-size: 14px;
+  font-weight: 600;
+  color: #22c55e;
+}
+
+// ─────────────────────────────────────────────────────────────
+// COUNTERS ROW + SKIP
+// ─────────────────────────────────────────────────────────────
+.lv-counters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-bottom: 1px solid $border;
+  font-size: 12px;
+  color: $text-secondary;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+
+  &__sep {
+    color: $text-muted;
+  }
+}
+
+.lv-skip-btn {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: $text-muted;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-decoration: underline;
+  transition: color 0.15s;
+
+  &:hover {
+    color: $text-primary;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $accent;
+    outline-offset: 1px;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// CHANGES FEED
+// ─────────────────────────────────────────────────────────────
+.lv-feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+
+  &::-webkit-scrollbar { width: 5px; }
+  &::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 4px;
+  }
+
+  &__placeholder {
+    font-size: 13px;
+    color: $text-muted;
+    line-height: 1.5;
+  }
+
+  &__more-btn {
+    align-self: flex-start;
+    background: transparent;
+    border: 1px solid $border-subtle;
+    color: $text-secondary;
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+
+    &:hover {
+      color: $text-primary;
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+  }
+}
+
+.lv-feed-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid $border;
+  animation: lv-slide-in 150ms ease-out;
+
+  &__marker {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    margin-top: 6px;
+    flex-shrink: 0;
+
+    &--summary { background: $accent; }
+    &--skill   { background: #22c55e; }
+    &--bullet  { background: $accent; }
+  }
+
+  &__body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  &__title {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: $text-primary;
+    margin: 0;
+    line-height: 1.35;
+  }
+
+  &__sub {
+    font-size: 11.5px;
+    color: $text-muted;
+    margin: 0;
+    line-height: 1.4;
+    word-break: break-word;
+  }
+}
+
+@keyframes lv-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// ERROR CARD
+// ─────────────────────────────────────────────────────────────
+.lv-error-card {
+  margin: 16px 18px;
+  padding: 16px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  &__title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #ef4444;
+    margin: 0;
+  }
+
+  &__msg {
+    font-size: 13px;
+    color: $text-secondary;
+    margin: 0;
+    line-height: 1.45;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+  }
+}
+
+.lv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 7px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+
+  &--primary {
+    background: $accent;
+    border-color: $accent;
+    color: #ffffff;
+    &:hover { background: $accent-hover; border-color: $accent-hover; }
+  }
+
+  &--ghost {
+    background: transparent;
+    border-color: $border-subtle;
+    color: $text-secondary;
+    &:hover { color: $text-primary; border-color: rgba(255,255,255,0.25); }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// FOOTER TIPS
+// ─────────────────────────────────────────────────────────────
+.lv-panel-footer {
+  padding: 12px 18px;
+  border-top: 1px solid $border;
+  flex-shrink: 0;
+}
+
+.lv-tips p {
+  font-size: 12px;
+  color: $text-muted;
+  margin: 0;
+  font-style: italic;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lv-pulse-dot,
+  .lv-scoring-shimmer__bar,
+  .lv-feed-item,
+  .lv-score-reveal {
+    animation: none;
+  }
+}

@@ -5,7 +5,7 @@ import { useAuth } from '../../auth/hooks/useAuth.js'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import toast from 'react-hot-toast'
 import ResumeBuilderModal from '../components/ResumeBuilderModal/ResumeBuilderModal.jsx'
-import { downloadTailoredResumePdf } from '../services/interview.api.js'
+import { downloadTailoredResumePdf, downloadTailoredResumeWord } from '../services/interview.api.js'
 import ScoreCompare from '../components/ScoreCompare/ScoreCompare.jsx'
 import ResumePreview from '../components/ResumePreview/ResumePreview.jsx'
 import ResumeEditor from '../components/ResumeEditor/ResumeEditor.jsx'
@@ -174,30 +174,65 @@ const EmptyResumeState = ({ onBuild }) => (
 // TAB: RESUME WORKSPACE
 // ─────────────────────────────────────────────────────────────
 
-const ResumeTab = ({ report, tailored, setTailored, onOpenBuilder, user, onTabChange }) => {
+const ResumeTab = ({ report, tailored, setTailored, setReport, onOpenBuilder, user, onTabChange }) => {
     const [isEditing, setIsEditing] = useState(false)
     const [pdfLoading, setPdfLoading] = useState(false)
+    const [wordLoading, setWordLoading] = useState(false)
     const [isUpdatingPreview, setIsUpdatingPreview] = useState(false)
     const [resumePages, setResumePages] = useState(1)
-    const { setReport } = useInterview()
+    const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
+    const saveActionRef = useRef(null)
+
+    const triggerBlobDownload = (blob, mimeType, ext) => {
+        const nameCandidate = (user?.username || report.title || 'resume').replace(/[^a-zA-Z0-9_-]/g, '-').toLowerCase()
+        const url = URL.createObjectURL(new Blob([blob], { type: mimeType }))
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `${nameCandidate}-resume.${ext}`
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        URL.revokeObjectURL(url)
+    }
+
+    const ensureSavedBeforeDownload = async () => {
+        if (isEditing && hasUnsavedChanges && saveActionRef.current) {
+            return await saveActionRef.current()
+        }
+        return true
+    }
 
     const handleDownloadPdf = async () => {
+        if (pdfLoading) return
         setPdfLoading(true)
         try {
+            const ok = await ensureSavedBeforeDownload()
+            if (!ok) return
             const blob = await downloadTailoredResumePdf(report._id)
-            const nameCandidate = (user?.username || report.title || 'resume').replace(/[^a-zA-Z0-9_-]/g, '-').toLowerCase()
-            const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }))
-            const a = document.createElement('a')
-            a.href = url
-            a.download = `${nameCandidate}-resume.pdf`
-            document.body.appendChild(a)
-            a.click()
-            a.remove()
-            URL.revokeObjectURL(url)
+            triggerBlobDownload(blob, 'application/pdf', 'pdf')
         } catch (err) {
             toast.error('PDF download failed — please try again.')
         } finally {
             setPdfLoading(false)
+        }
+    }
+
+    const handleDownloadWord = async () => {
+        if (wordLoading) return
+        setWordLoading(true)
+        try {
+            const ok = await ensureSavedBeforeDownload()
+            if (!ok) return
+            const blob = await downloadTailoredResumeWord(report._id)
+            triggerBlobDownload(
+                blob,
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                'docx'
+            )
+        } catch (err) {
+            toast.error('Word download failed — please try again.')
+        } finally {
+            setWordLoading(false)
         }
     }
 
@@ -228,13 +263,15 @@ const ResumeTab = ({ report, tailored, setTailored, onOpenBuilder, user, onTabCh
                     <ResumePreview
                         html={tailored.html}
                         reportTitle={report.title}
-                        onMeasured={({ pages }) => setResumePages(pages)}
+                        onMeasured={({ pages }) => setResumePages(prev => prev !== pages ? pages : prev)}
                         isUpdating={isUpdatingPreview}
                         isEditing={isEditing}
                         hasContent={Boolean(tailored?.content)}
                         onToggleEdit={() => setIsEditing(e => !e)}
                         onDownloadPdf={handleDownloadPdf}
                         pdfLoading={pdfLoading}
+                        onDownloadWord={handleDownloadWord}
+                        wordLoading={wordLoading}
                         onRebuild={onOpenBuilder}
                     />
                 </div>
@@ -247,6 +284,7 @@ const ResumeTab = ({ report, tailored, setTailored, onOpenBuilder, user, onTabCh
                             initialContent={tailored.content}
                             initialScoring={tailored.scoring}
                             pages={resumePages}
+                            saveActionRef={saveActionRef}
                             onPreviewUpdate={({ html, scoring, atsBefore, atsAfter, isUpdating }) => {
                                 setIsUpdatingPreview(Boolean(isUpdating))
                                 if (html) {
@@ -269,7 +307,7 @@ const ResumeTab = ({ report, tailored, setTailored, onOpenBuilder, user, onTabCh
                                 }
                             }}
                             onDiscard={() => setIsEditing(false)}
-                            onHasUnsavedChangesChange={() => {}}
+                            onHasUnsavedChangesChange={setHasUnsavedChanges}
                         />
                     ) : (
                         <div className="ats-sidebar-card">
@@ -711,9 +749,7 @@ const Interview = () => {
     // local tailoredResume — starts from report, updated after builder or editor completes
     const [tailored, setTailored] = useState(null)
     useEffect(() => {
-        if (report?.tailoredResume?.html) {
-            setTailored(report.tailoredResume)
-        }
+        setTailored(report?.tailoredResume?.html ? report.tailoredResume : null)
     }, [report])
 
     // Update document.title: "{report.title} · AcePrep AI"
@@ -772,6 +808,7 @@ const Interview = () => {
                         report={report}
                         tailored={tailored}
                         setTailored={setTailored}
+                        setReport={setReport}
                         onOpenBuilder={() => setShowResumeBuilder(true)}
                         user={user}
                         onTabChange={setTab}

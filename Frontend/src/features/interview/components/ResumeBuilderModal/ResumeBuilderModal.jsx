@@ -1,6 +1,7 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react'
+import React, { useState, useRef } from 'react'
 import toast from 'react-hot-toast'
-import { getResumeOptions, generateTailoredResume } from '../../services/interview.api.js'
+import { getResumeOptions } from '../../services/interview.api.js'
+import LiveBuildView from '../LiveBuildView/LiveBuildView.jsx'
 import './ResumeBuilderModal.scss'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -90,64 +91,9 @@ function SkillCard({ item, onToggle }) {
     )
 }
 
-// ── Generating step progress ──────────────────────────────────────────────────
-
-const GEN_STEPS = [
-    'Processing your selections',
-    'Tailoring skill descriptions',
-    'Crafting your resume…',
-    'Scoring ATS match…',
-]
-
-function GeneratingView({ done }) {
-    const [activeIdx, setActiveIdx] = useState(0)
-
-    useEffect(() => {
-        if (done) return
-        const timings = [600, 1800, 3500] // ms to advance each step
-        const timers = timings.map((delay, i) =>
-            setTimeout(() => setActiveIdx(i + 1), delay)
-        )
-        return () => timers.forEach(clearTimeout)
-    }, [done])
-
-    if (done) {
-        return (
-            <div className="rb-generating__success">
-                <div className="rb-success-icon">✅</div>
-                <h3>Resume ready!</h3>
-                <p>Your tailored resume has been generated and saved.</p>
-            </div>
-        )
-    }
-
-    return (
-        <div className="rb-generating">
-            {GEN_STEPS.map((label, i) => {
-                const isDone   = i < activeIdx
-                const isActive = i === activeIdx
-                const isEmpty  = i > activeIdx
-                return (
-                    <div
-                        key={label}
-                        className={`rb-generating__step ${isDone ? 'rb-generating__step--done' : isActive ? 'rb-generating__step--active' : ''}`}
-                    >
-                        <div className="rb-generating__icon">
-                            {isDone   && <span className="rb-gen-check">✓</span>}
-                            {isActive && <div className="rb-gen-spinner" />}
-                            {isEmpty  && <div className="rb-gen-empty" />}
-                        </div>
-                        {label}
-                    </div>
-                )
-            })}
-        </div>
-    )
-}
-
 // ── Main Component ────────────────────────────────────────────────────────────
 
-export default function ResumeBuilderModal({ report, onClose, onResumeReady, onDownloadComplete }) {
+export default function ResumeBuilderModal({ report, onClose, onResumeReady }) {
     const [step, setStep] = useState(1)
 
     // ── Step 1 state ──────────────────────────────────────────────────────────
@@ -167,13 +113,14 @@ export default function ResumeBuilderModal({ report, onClose, onResumeReady, onD
     const [pdfLoading, setPdfLoading]           = useState(false)
 
     // ── Step 3 state ──────────────────────────────────────────────────────────
-    const [genDone, setGenDone] = useState(false)
+    const [buildPayload, setBuildPayload] = useState(null)
+    const liveBuildAbortRef = useRef(null)
 
     // ── Close confirm ─────────────────────────────────────────────────────────
     const [showConfirm, setShowConfirm] = useState(false)
 
     const handleCloseAttempt = () => {
-        if (step > 1 && !genDone) {
+        if (step > 1) {
             setShowConfirm(true)
         } else {
             onClose()
@@ -267,34 +214,21 @@ export default function ResumeBuilderModal({ report, onClose, onResumeReady, onD
         return noEvidenceOverride[s.skill] !== false
     })
 
-    const handleGenerate = async () => {
-        if (!chosenSummaryText) return
-        setStep(3)
+    const handleGenerate = () => {
+        if (!chosenSummaryText || step === 3) return
+        const summaryLabel = chosenSummary === 'A'
+            ? (options?.summaryA?.label || 'Technical depth focus')
+            : (options?.summaryB?.label || 'Role fit focus')
+
         setPdfLoading(true)
-        try {
-            const summaryLabel = chosenSummary === 'A'
-                ? (options?.summaryA?.label || 'Technical depth focus')
-                : (options?.summaryB?.label || 'Role fit focus')
-
-            const data = await generateTailoredResume({
-                reportId: report._id,
-                confirmedSkills: selectedSkills,
-                chosenSummary: chosenSummaryText,
-                skillsWithEvidence: finalSkillsWithEvidence,
-                irrelevantSkillsToDeprioritize: deprioritize,
-                summaryLabel
-            })
-
-            setGenDone(true)
-            setTimeout(() => {
-                onResumeReady?.(data.tailoredResume)
-            }, 1200)
-        } catch (err) {
-            console.error('Resume generation error:', err)
-            toast.error('Resume generation failed — please try again.')
-            setPdfLoading(false)
-            setStep(2)   // back to step 2 with selections preserved
-        }
+        setBuildPayload({
+            confirmedSkills: selectedSkills,
+            chosenSummary: chosenSummaryText,
+            skillsWithEvidence: finalSkillsWithEvidence,
+            irrelevantSkillsToDeprioritize: deprioritize,
+            summaryLabel
+        })
+        setStep(3)
     }
 
     // ── Render ────────────────────────────────────────────────────────────────
@@ -302,17 +236,27 @@ export default function ResumeBuilderModal({ report, onClose, onResumeReady, onD
         <div className="resume-builder-modal">
             <div className="resume-builder-modal__overlay" onClick={handleOverlayClick} />
 
-            <div className="resume-builder-modal__card">
-
-                {/* Close button — hidden during generation */}
-                {step !== 3 && (
-                    <button className="resume-builder-modal__close" onClick={handleCloseAttempt}>
-                        ✕
-                    </button>
+            <div className={`resume-builder-modal__card ${step === 3 ? 'resume-builder-modal__card--live' : ''}`}>
+                {step === 3 ? (
+                    <div className="resume-builder-modal__live-header">
+                        <span className="resume-builder-modal__live-title">Tailor your resume</span>
+                        <StepIndicator step={step} />
+                        <button
+                            className="resume-builder-modal__close"
+                            onClick={handleCloseAttempt}
+                            aria-label="Close"
+                        >
+                            ✕
+                        </button>
+                    </div>
+                ) : (
+                    <>
+                        <button className="resume-builder-modal__close" onClick={handleCloseAttempt} aria-label="Close">
+                            ✕
+                        </button>
+                        <StepIndicator step={step} />
+                    </>
                 )}
-
-                {/* Step indicator */}
-                <StepIndicator step={step} />
 
                 {/* ── Confirm discard dialog ── */}
                 {showConfirm && (
@@ -322,7 +266,11 @@ export default function ResumeBuilderModal({ report, onClose, onResumeReady, onD
                             <button
                                 className="resume-builder-modal__btn resume-builder-modal__btn--ghost"
                                 style={{ fontSize: 13, padding: '6px 14px' }}
-                                onClick={() => { setShowConfirm(false); onClose() }}
+                                onClick={() => {
+                                    liveBuildAbortRef.current?.()
+                                    setShowConfirm(false)
+                                    onClose()
+                                }}
                             >
                                 Yes, close
                             </button>
@@ -573,15 +521,28 @@ export default function ResumeBuilderModal({ report, onClose, onResumeReady, onD
                 )}
 
                 {/* ════════════════════════════════════════ STEP 3 ════════════════════════════════════════ */}
-                {step === 3 && (
-                    <>
-                        <div className="resume-builder-modal__header">
-                            <h2>{genDone ? 'All done!' : 'Building your resume…'}</h2>
-                            {!genDone && <p>This usually takes 15–30 seconds. Please don't close the window.</p>}
-                        </div>
-
-                        <GeneratingView done={genDone} />
-                    </>
+                {step === 3 && buildPayload && (
+                    <div className="resume-builder-modal__live-body">
+                        <LiveBuildView
+                            reportId={report._id}
+                            payload={buildPayload}
+                            abortSignalRef={liveBuildAbortRef}
+                            onDone={(tailoredResume) => {
+                                setPdfLoading(false)
+                                onResumeReady?.(tailoredResume)
+                            }}
+                            onCancel={handleCloseAttempt}
+                            onError={() => {
+                                setBuildPayload(null)
+                                setPdfLoading(false)
+                                setStep(2)
+                            }}
+                            onViewReport={() => {
+                                liveBuildAbortRef.current?.()
+                                onClose()
+                            }}
+                        />
+                    </div>
                 )}
             </div>
         </div>

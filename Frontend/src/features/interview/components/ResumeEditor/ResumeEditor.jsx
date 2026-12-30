@@ -17,7 +17,8 @@ export default function ResumeEditor({
     onPreviewUpdate,
     onSaveSuccess,
     onDiscard,
-    onHasUnsavedChangesChange
+    onHasUnsavedChangesChange,
+    saveActionRef
 }) {
     // ─────────────────────────────────────────────────────────────
     // INITIALIZE FORM STATE FROM STRUCTURED CONTENT
@@ -50,12 +51,50 @@ export default function ResumeEditor({
     // Monotonic request ID & abort controller for debounced previews
     const reqIdRef = useRef(0)
     const abortControllerRef = useRef(null)
-    const isFirstMount = useRef(true)
+    const onPreviewUpdateRef = useRef(onPreviewUpdate)
+    const onSaveSuccessRef = useRef(onSaveSuccess)
+    const onUnsavedChangeRef = useRef(onHasUnsavedChangesChange)
+
+    useEffect(() => {
+        onPreviewUpdateRef.current = onPreviewUpdate
+        onSaveSuccessRef.current = onSaveSuccess
+        onUnsavedChangeRef.current = onHasUnsavedChangesChange
+    }, [onPreviewUpdate, onSaveSuccess, onHasUnsavedChangesChange])
+
+    // Track initial snapshot to prevent StrictMode / parent re-render spurious API calls
+    const initialSnapshotRef = useRef(null)
+    if (initialSnapshotRef.current === null) {
+        initialSnapshotRef.current = JSON.stringify({
+            summary: initialContent?.summary || '',
+            skillsRows: normalizeSkillsRows(initialContent?.skillsRows).map(r => ({
+                items: [{ label: r.label, value: r.value }]
+            })),
+            internships: (initialContent?.internships || []).map(org => ({
+                organisation: org.organisation,
+                bullets: org.bullets || []
+            })),
+            projects: (initialContent?.projects || []).map(p => ({
+                name: p.name,
+                stack: p.stack,
+                bullets: p.bullets || []
+            })),
+            certifications: initialContent?.certifications || '',
+            codingProfiles: initialContent?.codingProfiles || ''
+        })
+    }
 
     // Notify parent about unsaved changes state
     useEffect(() => {
-        onHasUnsavedChangesChange?.(hasUnsavedChanges)
-    }, [hasUnsavedChanges, onHasUnsavedChangesChange])
+        onUnsavedChangeRef.current?.(hasUnsavedChanges)
+    }, [hasUnsavedChanges])
+
+    // Abort any in-flight preview request on unmount
+    useEffect(() => {
+        return () => {
+            abortControllerRef.current?.abort()
+            onPreviewUpdateRef.current?.({ isUpdating: false })
+        }
+    }, [])
 
     // Browser navigation / reload guard
     useEffect(() => {
@@ -95,9 +134,11 @@ export default function ResumeEditor({
     // ─────────────────────────────────────────────────────────────
     // LIVE PREVIEW DEBOUNCE (700ms)
     // ─────────────────────────────────────────────────────────────
-    const triggerDebouncedPreview = useCallback(() => {
-        if (isFirstMount.current) {
-            isFirstMount.current = false
+    useEffect(() => {
+        const payload = getPayloadContent()
+        const serialized = JSON.stringify(payload)
+
+        if (serialized === initialSnapshotRef.current) {
             return
         }
 
@@ -112,11 +153,10 @@ export default function ResumeEditor({
         abortControllerRef.current = controller
         const currentReqId = ++reqIdRef.current
 
-        onPreviewUpdate?.({ isUpdating: true })
+        onPreviewUpdateRef.current?.({ isUpdating: true })
 
         const timer = setTimeout(async () => {
             try {
-                const payload = getPayloadContent()
                 const data = await updateTailoredResume(reportId, payload, false, controller.signal)
 
                 // Ignore if a newer request was dispatched
@@ -124,35 +164,31 @@ export default function ResumeEditor({
 
                 if (data?.html) {
                     setCurrentScoring(data.scoring)
-                    onPreviewUpdate?.({
+                    onPreviewUpdateRef.current?.({
                         html: data.html,
                         scoring: data.scoring,
                         atsBefore: data.atsBefore,
                         atsAfter: data.atsAfter,
                         isUpdating: false
                     })
+                } else {
+                    onPreviewUpdateRef.current?.({ isUpdating: false })
                 }
             } catch (err) {
                 if (err.name === 'CanceledError' || err.name === 'AbortError') return
                 console.error('Live preview error:', err)
-                onPreviewUpdate?.({ isUpdating: false })
+                onPreviewUpdateRef.current?.({ isUpdating: false })
             }
         }, 700)
 
         return () => clearTimeout(timer)
-    }, [getPayloadContent, onPreviewUpdate, reportId])
-
-    // Trigger on any form state change
-    useEffect(() => {
-        const cleanup = triggerDebouncedPreview()
-        return () => cleanup?.()
-    }, [triggerDebouncedPreview])
+    }, [getPayloadContent, reportId])
 
     // ─────────────────────────────────────────────────────────────
     // SAVE ACTION (PERSIST TO DB)
     // ─────────────────────────────────────────────────────────────
-    const handleSave = async () => {
-        if (isSaving) return
+    const handleSave = useCallback(async () => {
+        if (isSaving) return false
         setIsSaving(true)
         setSaveStatusText('Saving…')
 
@@ -161,39 +197,49 @@ export default function ResumeEditor({
             const data = await updateTailoredResume(reportId, payload, true)
 
             if (data?.html) {
+                initialSnapshotRef.current = JSON.stringify(payload)
                 setHasUnsavedChanges(false)
                 setSaveStatusText('Saved just now')
                 setCurrentScoring(data.scoring)
                 toast.success('Resume saved successfully!')
-                onSaveSuccess?.({
+                onSaveSuccessRef.current?.({
                     content: payload,
                     html: data.html,
                     scoring: data.scoring,
                     atsBefore: data.atsBefore,
                     atsAfter: data.atsAfter
                 })
+                return true
             }
+            return false
         } catch (err) {
             console.error('Save error:', err)
             const msg = err.response?.data?.message || 'Failed to save resume changes.'
             toast.error(msg)
             setSaveStatusText('Unsaved changes')
+            return false
         } finally {
             setIsSaving(false)
         }
-    }
+    }, [getPayloadContent, isSaving, reportId])
+
+    const handleSaveRef = useRef(handleSave)
+    useEffect(() => {
+        handleSaveRef.current = handleSave
+        if (saveActionRef) saveActionRef.current = handleSave
+    }, [handleSave, saveActionRef])
 
     // Ctrl/Cmd + S shortcut
     useEffect(() => {
         const handleKeyDown = (e) => {
             if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
                 e.preventDefault()
-                handleSave()
+                handleSaveRef.current()
             }
         }
         window.addEventListener('keydown', handleKeyDown)
         return () => window.removeEventListener('keydown', handleKeyDown)
-    })
+    }, [])
 
     // ─────────────────────────────────────────────────────────────
     // FORM FIELD HANDLERS
@@ -623,3 +669,4 @@ export default function ResumeEditor({
         </div>
     )
 }
+
